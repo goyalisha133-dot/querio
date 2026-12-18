@@ -3,15 +3,16 @@ import express from "express";
 import cors from "cors";
 import multer from "multer";
 import Anthropic from "@anthropic-ai/sdk";
-import { ApiError as GeminiApiError } from "@google/genai";
 import { askClaude } from "./llm.js";
 import { initDb } from "./db.js";
+import { EmbeddingError } from "./embeddings.js";
 import {
   ALLOWED_EXTENSIONS,
   addDocument,
   isAllowedFile,
   listDocuments,
   removeDocument,
+  resumeIncompleteDocuments,
   searchChunks,
 } from "./documents.js";
 
@@ -21,9 +22,12 @@ const PORT = process.env.PORT ?? 5000;
 app.use(cors({ origin: process.env.CLIENT_URL ?? "http://localhost:8080" }));
 app.use(express.json());
 
+const MAX_FILE_SIZE_MB = Number(process.env.MAX_FILE_SIZE_MB ?? 20);
+const MAX_FILES = 10;
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024, files: 10 },
+  limits: { fileSize: MAX_FILE_SIZE_MB * 1024 * 1024, files: MAX_FILES },
   fileFilter: (_req, file, cb) => {
     if (isAllowedFile(file.originalname)) cb(null, true);
     else cb(new Error(`Unsupported file type: ${file.originalname}. Allowed: ${ALLOWED_EXTENSIONS.join(", ")}`));
@@ -32,6 +36,11 @@ const upload = multer({
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
+});
+
+// Upload limits, so the client can reject files before sending them.
+app.get("/api/config", (_req, res) => {
+  res.json({ maxFileSizeMb: MAX_FILE_SIZE_MB, maxFiles: MAX_FILES, allowedExtensions: ALLOWED_EXTENSIONS });
 });
 
 app.get("/api/files", async (_req, res) => {
@@ -45,15 +54,17 @@ app.post("/api/files", upload.array("files"), async (req, res) => {
     return;
   }
   try {
-    // One at a time, to keep embedding calls within free-tier rate limits.
+    // One at a time, to keep embedding calls within rate limits.
     const docs = [];
     for (const f of files) docs.push(await addDocument(f.originalname, f.buffer));
     res.status(201).json({ files: docs });
   } catch (error) {
-    if (error instanceof GeminiApiError) {
-      console.error(`Gemini embedding error ${error.status}:`, error.message);
+    if (error instanceof EmbeddingError) {
+      console.error("Embedding error:", error.message);
       const status = error.status === 429 ? 429 : 502;
-      res.status(status).json({ error: status === 429 ? "Embedding rate limit hit, try again shortly" : "Embedding request failed" });
+      res.status(status).json({
+        error: status === 429 ? "Embedding rate limit hit, try again shortly" : "Could not index the document, try again shortly",
+      });
       return;
     }
     res.status(400).json({ error: error instanceof Error ? error.message : "Could not read file" });
@@ -84,8 +95,8 @@ app.post("/api/chat", async (req, res) => {
     const { answer, sources } = await askClaude(message, chunks);
     res.json({ reply: answer, sources });
   } catch (error) {
-    if (error instanceof GeminiApiError) {
-      console.error(`Gemini embedding error ${error.status}:`, error.message);
+    if (error instanceof EmbeddingError) {
+      console.error("Embedding error:", error.message);
       res.status(error.status === 429 ? 429 : 502).json({ error: "Could not search documents" });
     } else if (error instanceof Anthropic.AuthenticationError) {
       console.error("Anthropic auth failed - run `ant auth login`:", error.message);
@@ -104,11 +115,20 @@ app.post("/api/chat", async (req, res) => {
 
 // Upload errors (bad type, too large) come here instead of crashing the request.
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  const status = err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
-  res.status(status).json({ error: err.message });
+  if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+    res.status(413).json({ error: `File is too large. The maximum size is ${MAX_FILE_SIZE_MB} MB.` });
+    return;
+  }
+  if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_COUNT") {
+    res.status(400).json({ error: `You can upload up to ${MAX_FILES} files at a time.` });
+    return;
+  }
+  res.status(400).json({ error: err.message });
 });
 
 await initDb();
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
+  // Runs after startup so the server is usable while large documents finish.
+  void resumeIncompleteDocuments();
 });

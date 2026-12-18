@@ -8,6 +8,10 @@ type UploadedFile = { id: string; name: string };
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000";
 const ACCEPT = ".md,.txt,.docx,.pdf,.xlsx";
+const DEFAULT_MAX_FILE_SIZE_MB = 20;
+
+// Rounded up, so a file just over the limit never displays as equal to it.
+const formatMb = (bytes: number) => `${(Math.ceil((bytes / 1024 / 1024) * 10) / 10).toFixed(1)} MB`;
 
 function extOf(name: string) {
   const dot = name.lastIndexOf(".");
@@ -133,8 +137,16 @@ export default function Chat() {
   const [pendingRemove, setPendingRemove] = useState<UploadedFile | null>(null);
   const [removing, setRemoving] = useState(false);
   const confirmRef = useRef<HTMLDialogElement>(null);
+  // Largest upload the server accepts; loaded from the server, this is only a fallback.
+  const [maxFileSizeMb, setMaxFileSizeMb] = useState(DEFAULT_MAX_FILE_SIZE_MB);
 
   useEffect(() => {
+    fetch(`${API_URL}/api/config`)
+      .then((res) => res.json())
+      .then((data: { maxFileSizeMb?: number }) => {
+        if (data.maxFileSizeMb) setMaxFileSizeMb(data.maxFileSizeMb);
+      })
+      .catch(() => {});
     fetch(`${API_URL}/api/files`)
       .then((res) => res.json())
       .then((data: { files: UploadedFile[] }) => setFiles(data.files))
@@ -148,10 +160,26 @@ export default function Chat() {
   async function handleUpload(selected: FileList | null) {
     if (!selected || selected.length === 0 || uploading) return;
     setUploadError(null);
-    setUploadingNames(Array.from(selected, (f) => f.name));
 
+    // Reject oversized files here, instead of sending megabytes the server will refuse.
+    const all = Array.from(selected);
+    const tooLarge = all.filter((f) => f.size > maxFileSizeMb * 1024 * 1024);
+    const accepted = all.filter((f) => !tooLarge.includes(f));
+    const sizeError =
+      tooLarge.length > 0
+        ? `${tooLarge.map((f) => `${f.name} (${formatMb(f.size)})`).join(", ")} ${
+            tooLarge.length === 1 ? "is" : "are"
+          } too large to upload. The maximum size is ${maxFileSizeMb} MB per file.`
+        : null;
+    if (accepted.length === 0) {
+      setUploadError(sizeError);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
+    setUploadingNames(accepted.map((f) => f.name));
     const form = new FormData();
-    for (const file of Array.from(selected)) form.append("files", file);
+    for (const file of accepted) form.append("files", file);
 
     try {
       const res = await fetch(`${API_URL}/api/files`, { method: "POST", body: form });
@@ -159,8 +187,10 @@ export default function Chat() {
       const uploaded = data.files;
       if (!res.ok || !uploaded) throw new Error(data.error ?? `Upload failed: ${res.status}`);
       setFiles((prev) => [...prev, ...uploaded]);
+      setUploadError(sizeError);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload failed");
+      const message = err instanceof Error ? err.message : "Upload failed";
+      setUploadError(sizeError ? `${sizeError} ${message}` : message);
     } finally {
       setUploadingNames([]);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -331,7 +361,7 @@ export default function Chat() {
             )}
             {uploading ? "Uploading…" : "Upload documents"}
           </button>
-          <p className="mt-2 text-center text-xs text-muted">PDF, DOCX, XLSX, MD or TXT. You can also drag files here.</p>
+          <p className="mt-2 text-center text-xs text-muted">PDF, DOCX, XLSX, MD or TXT, up to {maxFileSizeMb} MB each. You can also drag files here.</p>
         </div>
       </aside>
 
