@@ -31,9 +31,10 @@ export default function Chat() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: text }),
       });
-      if (!res.ok) throw new Error(`Request failed: ${res.status}`);
-      const data: { reply: string } = await res.json();
-      setMessages((prev) => [...prev, { role: "assistant", content: data.reply }]);
+      const data: { reply?: string; error?: string } = await res.json();
+      const reply = data.reply;
+      if (!res.ok || !reply) throw new Error(data.error ?? `Request failed: ${res.status}`);
+      setMessages((prev) => [...prev, { role: "assistant", content: reply }]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Something went wrong";
       setMessages((prev) => [...prev, { role: "assistant", content: `Error: ${msg}` }]);
