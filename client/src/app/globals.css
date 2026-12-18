@@ -1,106 +1,88 @@
 @import "tailwindcss";
 
 :root {
-  --paper: #eef1ec;
-  --sheet: #f7f9f6;
-  --ink: #17302b;
-  --slate: #5e6b66;
-  --rule: #d3d9d2;
-  --mark: #f2e27a;
-  --mark-ink: #17302b;
-  --danger: #a8362a;
+  --canvas: #f5f7fa;
+  --surface: #ffffff;
+  --subtle: #eef1f5;
+  --ink: #1b2430;
+  --muted: #5b6675;
+  --line: #e0e5ec;
+  --accent: #2b5797;
+  --accent-hover: #234a82;
+  --accent-soft: #e8eef8;
+  --on-accent: #ffffff;
+  --danger: #b3261e;
+  --danger-soft: #fdecea;
+  --scrollbar: #cdd4de;
+  --scrollbar-hover: #a9b3c1;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #13201d;
-    --sheet: #192a26;
-    --ink: #e4ebe6;
-    --slate: #93a39d;
-    --rule: #2b3e39;
-    --mark: #6b6224;
-    --mark-ink: #f6f1cf;
-    --danger: #e58a7e;
+    --canvas: #0f141b;
+    --surface: #161d27;
+    --subtle: #1d2633;
+    --ink: #e6eaf0;
+    --muted: #96a1af;
+    --line: #283342;
+    --accent: #7fa6dd;
+    --accent-hover: #9ab9e6;
+    --accent-soft: #1c2b42;
+    --on-accent: #0f141b;
+    --danger: #f2a39c;
+    --danger-soft: #3a1f1d;
+    --scrollbar: #2f3b4c;
+    --scrollbar-hover: #46546a;
   }
 }
 
 @theme inline {
-  --color-paper: var(--paper);
-  --color-sheet: var(--sheet);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
   --color-ink: var(--ink);
-  --color-slate: var(--slate);
-  --color-rule: var(--rule);
-  --color-mark: var(--mark);
-  --color-mark-ink: var(--mark-ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
   --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
   --font-sans: var(--font-ui);
-  --font-serif: var(--font-read);
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+/* Thin, theme-colored scrollbars instead of the browser default */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+*:hover {
+  scrollbar-color: var(--scrollbar-hover) transparent;
 }
 
 body {
-  background: var(--paper);
+  background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-ui), system-ui, sans-serif;
 }
 
-/* Highlighter stroke: slightly uneven edges, like a real marker pass */
-.highlight {
-  background-image: linear-gradient(
-    100deg,
-    transparent 0.2em,
-    var(--mark) 0.35em,
-    var(--mark) calc(100% - 0.35em),
-    transparent calc(100% - 0.2em)
-  );
-  color: var(--mark-ink);
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-  padding: 0.05em 0.4em;
+/* A cited source gets a tint when reached from its [n] marker */
+.source-item {
+  scroll-margin-top: 1rem;
+  transition: background-color 0.3s;
 }
-
-.highlight-low {
-  background-image: linear-gradient(transparent 62%, var(--mark) 62%);
-  background-repeat: no-repeat;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-}
-
-/* Jumping to a citation fills its quotes with the full marker stroke */
-.quote-target {
-  scroll-margin-top: 2rem;
-}
-.quote-target:target .highlight-low {
-  background-image: linear-gradient(var(--mark), var(--mark));
-  color: var(--mark-ink);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .quote-target:target .highlight-low {
-    animation: sweep 0.6s ease-out both;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .sweep {
-    animation: sweep 0.7s ease-out both;
-  }
-}
-
-@keyframes sweep {
-  from {
-    background-size: 0% 100%;
-  }
-  to {
-    background-size: 100% 100%;
-  }
-}
-
-.sweep {
-  background-repeat: no-repeat;
+.source-item:target {
+  background-color: var(--accent-soft);
 }
 
 @layer base {
   :focus-visible {
-    outline: 2px solid var(--ink);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 }

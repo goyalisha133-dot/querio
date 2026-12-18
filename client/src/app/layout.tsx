@@ -1,26 +1,21 @@
 import type { Metadata } from "next";
-import { Newsreader, Schibsted_Grotesk } from "next/font/google";
+import { IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 
-const ui = Schibsted_Grotesk({
+const ui = IBM_Plex_Sans({
   variable: "--font-ui",
   subsets: ["latin"],
-});
-
-const read = Newsreader({
-  variable: "--font-read",
-  subsets: ["latin"],
-  style: ["normal", "italic"],
+  weight: ["400", "500", "600"],
 });
 
 export const metadata: Metadata = {
-  title: "Doc Q&A Bot",
-  description: "Ask questions about your documents",
+  title: "Querio",
+  description: "Ask your documents and get answers with cited sources",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${ui.variable} ${read.variable} h-full antialiased`}>
+    <html lang="en" className={`${ui.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );
