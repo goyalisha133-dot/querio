@@ -1,20 +1,24 @@
-import { randomUUID } from "node:crypto";
 import path from "node:path";
 import mammoth from "mammoth";
 import { extractText as extractPdfText } from "unpdf";
 import * as XLSX from "xlsx";
+import { chunkText } from "./chunking.js";
+import { pool, toVectorLiteral } from "./db.js";
+import { embedDocumentChunks, embedQuery } from "./embeddings.js";
 
-export type StoredDocument = {
+export type DocumentSummary = {
   id: string;
   name: string;
-  text: string;
-  uploadedAt: string;
+  uploadedAt: Date;
+};
+
+export type RetrievedChunk = {
+  documentName: string;
+  content: string;
+  distance: number;
 };
 
 export const ALLOWED_EXTENSIONS = [".md", ".txt", ".docx", ".pdf", ".xlsx"];
-
-// In-memory store: cleared when the server restarts.
-const documents = new Map<string, StoredDocument>();
 
 export function isAllowedFile(filename: string): boolean {
   return ALLOWED_EXTENSIONS.includes(path.extname(filename).toLowerCase());
@@ -43,24 +47,65 @@ async function extractText(filename: string, buffer: Buffer): Promise<string> {
   }
 }
 
-export async function addDocument(filename: string, buffer: Buffer): Promise<StoredDocument> {
+const SUMMARY_COLUMNS = `id, name, uploaded_at AS "uploadedAt"`;
+
+export async function addDocument(filename: string, buffer: Buffer): Promise<DocumentSummary> {
   const text = (await extractText(filename, buffer)).trim();
   if (!text) throw new Error(`${filename} has no readable text`);
 
-  const doc: StoredDocument = {
-    id: randomUUID(),
-    name: filename,
-    text,
-    uploadedAt: new Date().toISOString(),
-  };
-  documents.set(doc.id, doc);
-  return doc;
+  const chunks = chunkText(text);
+  // Embed before opening a transaction, so a slow API call doesn't hold a DB connection.
+  const vectors = await embedDocumentChunks(filename, chunks);
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query<DocumentSummary>(
+      `INSERT INTO documents (name) VALUES ($1) RETURNING ${SUMMARY_COLUMNS}`,
+      [filename],
+    );
+    const doc = rows[0]!;
+    for (const [i, content] of chunks.entries()) {
+      await client.query(
+        "INSERT INTO chunks (document_id, chunk_index, content, embedding) VALUES ($1, $2, $3, $4)",
+        [doc.id, i, content, toVectorLiteral(vectors[i]!)],
+      );
+    }
+    await client.query("COMMIT");
+    return doc;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
-export function listDocuments(): StoredDocument[] {
-  return [...documents.values()];
+export async function listDocuments(): Promise<DocumentSummary[]> {
+  const { rows } = await pool.query<DocumentSummary>(
+    `SELECT ${SUMMARY_COLUMNS} FROM documents ORDER BY uploaded_at`,
+  );
+  return rows;
 }
 
-export function removeDocument(id: string): boolean {
-  return documents.delete(id);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function removeDocument(id: string): Promise<boolean> {
+  if (!UUID_RE.test(id)) return false;
+  // Chunks are removed by ON DELETE CASCADE.
+  const { rowCount } = await pool.query("DELETE FROM documents WHERE id = $1", [id]);
+  return rowCount === 1;
+}
+
+// Returns the chunks closest in meaning to the question (smallest cosine distance).
+export async function searchChunks(question: string, limit = 5): Promise<RetrievedChunk[]> {
+  const vector = await embedQuery(question);
+  const { rows } = await pool.query<RetrievedChunk>(
+    `SELECT d.name AS "documentName", c.content, c.embedding <=> $1 AS distance
+     FROM chunks c JOIN documents d ON d.id = c.document_id
+     ORDER BY c.embedding <=> $1
+     LIMIT $2`,
+    [toVectorLiteral(vector), limit],
+  );
+  return rows;
 }

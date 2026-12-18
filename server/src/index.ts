@@ -3,13 +3,16 @@ import express from "express";
 import cors from "cors";
 import multer from "multer";
 import Anthropic from "@anthropic-ai/sdk";
+import { ApiError as GeminiApiError } from "@google/genai";
 import { askClaude } from "./llm.js";
+import { initDb } from "./db.js";
 import {
   ALLOWED_EXTENSIONS,
   addDocument,
   isAllowedFile,
   listDocuments,
   removeDocument,
+  searchChunks,
 } from "./documents.js";
 
 const app = express();
@@ -27,18 +30,12 @@ const upload = multer({
   },
 });
 
-const toSummary = ({ id, name, uploadedAt }: { id: string; name: string; uploadedAt: string }) => ({
-  id,
-  name,
-  uploadedAt,
-});
-
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-app.get("/api/files", (_req, res) => {
-  res.json({ files: listDocuments().map(toSummary) });
+app.get("/api/files", async (_req, res) => {
+  res.json({ files: await listDocuments() });
 });
 
 app.post("/api/files", upload.array("files"), async (req, res) => {
@@ -48,15 +45,23 @@ app.post("/api/files", upload.array("files"), async (req, res) => {
     return;
   }
   try {
-    const docs = await Promise.all(files.map((f) => addDocument(f.originalname, f.buffer)));
-    res.status(201).json({ files: docs.map(toSummary) });
+    // One at a time, to keep embedding calls within free-tier rate limits.
+    const docs = [];
+    for (const f of files) docs.push(await addDocument(f.originalname, f.buffer));
+    res.status(201).json({ files: docs });
   } catch (error) {
+    if (error instanceof GeminiApiError) {
+      console.error(`Gemini embedding error ${error.status}:`, error.message);
+      const status = error.status === 429 ? 429 : 502;
+      res.status(status).json({ error: status === 429 ? "Embedding rate limit hit, try again shortly" : "Embedding request failed" });
+      return;
+    }
     res.status(400).json({ error: error instanceof Error ? error.message : "Could not read file" });
   }
 });
 
-app.delete("/api/files/:id", (req, res) => {
-  if (!removeDocument(req.params.id)) {
+app.delete("/api/files/:id", async (req, res) => {
+  if (!(await removeDocument(req.params.id))) {
     res.status(404).json({ error: "File not found" });
     return;
   }
@@ -70,10 +75,14 @@ app.post("/api/chat", async (req, res) => {
     return;
   }
   try {
-    const reply = await askClaude(message, listDocuments());
+    const chunks = await searchChunks(message);
+    const reply = await askClaude(message, chunks);
     res.json({ reply });
   } catch (error) {
-    if (error instanceof Anthropic.AuthenticationError) {
+    if (error instanceof GeminiApiError) {
+      console.error(`Gemini embedding error ${error.status}:`, error.message);
+      res.status(error.status === 429 ? 429 : 502).json({ error: "Could not search documents" });
+    } else if (error instanceof Anthropic.AuthenticationError) {
       console.error("Anthropic auth failed - run `ant auth login`:", error.message);
       res.status(500).json({ error: "LLM authentication failed" });
     } else if (error instanceof Anthropic.RateLimitError) {
@@ -94,6 +103,7 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
   res.status(status).json({ error: err.message });
 });
 
+await initDb();
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });

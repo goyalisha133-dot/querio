@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { StoredDocument } from "./documents.js";
+import type { RetrievedChunk } from "./documents.js";
 
 // No key passed: the SDK resolves credentials itself
 // (ANTHROPIC_API_KEY -> ANTHROPIC_AUTH_TOKEN -> `ant auth login` profile).
@@ -7,17 +7,17 @@ const client = new Anthropic();
 
 const MODEL = "claude-opus-5-5";
 
-function buildSystemPrompt(docs: StoredDocument[]): string {
-  if (docs.length === 0) {
+function buildSystemPrompt(chunks: RetrievedChunk[]): string {
+  if (chunks.length === 0) {
     return "You are a helpful assistant. No documents have been uploaded yet; answer from general knowledge and mention that the user can upload documents.";
   }
-  const docBlocks = docs
-    .map((d) => `<document name="${d.name}">\n${d.text}\n</document>`)
+  const excerptBlocks = chunks
+    .map((c) => `<excerpt document="${c.documentName}">\n${c.content}\n</excerpt>`)
     .join("\n\n");
-  return `You answer questions about the user's uploaded documents. Base answers on the documents below and name the document you used. If the answer isn't in them, say so.\n\n<documents>\n${docBlocks}\n</documents>`;
+  return `You answer questions about the user's uploaded documents. Below are the excerpts most relevant to the question. Base answers on them and name the document you used. If the answer isn't in them, say so.\n\n<excerpts>\n${excerptBlocks}\n</excerpts>`;
 }
 
-export async function askClaude(message: string, docs: StoredDocument[]): Promise<string> {
+export async function askClaude(message: string, chunks: RetrievedChunk[]): Promise<string> {
   const response = await client.beta.messages.create({
     model: MODEL,
     max_tokens: 16000,
@@ -25,8 +25,8 @@ export async function askClaude(message: string, docs: StoredDocument[]): Promis
     // On a safety refusal, the API retries on a fallback model in the same call.
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
-    // Documents live in the system prompt, so cache them across questions.
-    system: [{ type: "text", text: buildSystemPrompt(docs), cache_control: { type: "ephemeral" } }],
+    // Excerpts differ per question, so the system prompt isn't cached.
+    system: buildSystemPrompt(chunks),
     messages: [{ role: "user", content: message }],
   });
 
