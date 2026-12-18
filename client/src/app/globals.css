@@ -1,26 +1,106 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --paper: #eef1ec;
+  --sheet: #f7f9f6;
+  --ink: #17302b;
+  --slate: #5e6b66;
+  --rule: #d3d9d2;
+  --mark: #f2e27a;
+  --mark-ink: #17302b;
+  --danger: #a8362a;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --paper: #13201d;
+    --sheet: #192a26;
+    --ink: #e4ebe6;
+    --slate: #93a39d;
+    --rule: #2b3e39;
+    --mark: #6b6224;
+    --mark-ink: #f6f1cf;
+    --danger: #e58a7e;
   }
 }
 
+@theme inline {
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-ink: var(--ink);
+  --color-slate: var(--slate);
+  --color-rule: var(--rule);
+  --color-mark: var(--mark);
+  --color-mark-ink: var(--mark-ink);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-ui);
+  --font-serif: var(--font-read);
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui), system-ui, sans-serif;
+}
+
+/* Highlighter stroke: slightly uneven edges, like a real marker pass */
+.highlight {
+  background-image: linear-gradient(
+    100deg,
+    transparent 0.2em,
+    var(--mark) 0.35em,
+    var(--mark) calc(100% - 0.35em),
+    transparent calc(100% - 0.2em)
+  );
+  color: var(--mark-ink);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  padding: 0.05em 0.4em;
+}
+
+.highlight-low {
+  background-image: linear-gradient(transparent 62%, var(--mark) 62%);
+  background-repeat: no-repeat;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* Jumping to a citation fills its quotes with the full marker stroke */
+.quote-target {
+  scroll-margin-top: 2rem;
+}
+.quote-target:target .highlight-low {
+  background-image: linear-gradient(var(--mark), var(--mark));
+  color: var(--mark-ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quote-target:target .highlight-low {
+    animation: sweep 0.6s ease-out both;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sweep {
+    animation: sweep 0.7s ease-out both;
+  }
+}
+
+@keyframes sweep {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+
+.sweep {
+  background-repeat: no-repeat;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
 }
