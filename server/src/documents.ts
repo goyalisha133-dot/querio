@@ -14,6 +14,7 @@ export type DocumentSummary = {
 
 export type RetrievedChunk = {
   documentName: string;
+  chunkIndex: number;
   content: string;
   distance: number;
 };
@@ -101,7 +102,7 @@ export async function removeDocument(id: string): Promise<boolean> {
 export async function searchChunks(question: string, limit = 5): Promise<RetrievedChunk[]> {
   const vector = await embedQuery(question);
   const { rows } = await pool.query<RetrievedChunk>(
-    `SELECT d.name AS "documentName", c.content, c.embedding <=> $1 AS distance
+    `SELECT d.name AS "documentName", c.chunk_index AS "chunkIndex", c.content, c.embedding <=> $1 AS distance
      FROM chunks c JOIN documents d ON d.id = c.document_id
      ORDER BY c.embedding <=> $1
      LIMIT $2`,

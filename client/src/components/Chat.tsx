@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-type Message = { role: "user" | "assistant"; content: string };
+type Source = { id: number; documentName: string; chunkIndex: number; quotes: string[] };
+type Message = { role: "user" | "assistant"; content: string; sources?: Source[] };
 type UploadedFile = { id: string; name: string };
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000";
@@ -71,10 +72,10 @@ export default function Chat() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: text }),
       });
-      const data: { reply?: string; error?: string } = await res.json();
+      const data: { reply?: string; sources?: Source[]; error?: string } = await res.json();
       const reply = data.reply;
       if (!res.ok || !reply) throw new Error(data.error ?? `Request failed: ${res.status}`);
-      setMessages((prev) => [...prev, { role: "assistant", content: reply }]);
+      setMessages((prev) => [...prev, { role: "assistant", content: reply, sources: data.sources }]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Something went wrong";
       setMessages((prev) => [...prev, { role: "assistant", content: `Error: ${msg}` }]);
@@ -103,6 +104,24 @@ export default function Chat() {
               }`}
             >
               {m.content}
+              {m.sources && m.sources.length > 0 && (
+                <div className="mt-3 border-t border-zinc-300 pt-2 text-sm dark:border-zinc-700">
+                  <p className="font-medium">Sources</p>
+                  <ol className="mt-1 space-y-2">
+                    {m.sources.map((s) => (
+                      <li key={s.id}>
+                        <span className="font-medium">[{s.id}] {s.documentName}</span>
+                        <span className="text-zinc-500"> · section {s.chunkIndex + 1}</span>
+                        {s.quotes.map((q, qi) => (
+                          <blockquote key={qi} className="mt-1 border-l-2 border-zinc-400 pl-2 italic text-zinc-600 dark:text-zinc-400">
+                            {q}
+                          </blockquote>
+                        ))}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
             </div>
           </div>
         ))}

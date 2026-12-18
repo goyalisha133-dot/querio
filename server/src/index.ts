@@ -76,8 +76,13 @@ app.post("/api/chat", async (req, res) => {
   }
   try {
     const chunks = await searchChunks(message);
-    const reply = await askClaude(message, chunks);
-    res.json({ reply });
+    // Answers must come from the documents, so skip the model when there are none.
+    if (chunks.length === 0) {
+      res.json({ reply: "No documents have been uploaded yet. Upload a document and ask me about it.", sources: [] });
+      return;
+    }
+    const { answer, sources } = await askClaude(message, chunks);
+    res.json({ reply: answer, sources });
   } catch (error) {
     if (error instanceof GeminiApiError) {
       console.error(`Gemini embedding error ${error.status}:`, error.message);
