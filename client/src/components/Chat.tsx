@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 type Message = { role: "user" | "assistant"; content: string };
+type UploadedFile = { id: string; name: string };
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000";
 
@@ -10,11 +11,50 @@ export default function Chat() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [files, setFiles] = useState<UploadedFile[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    fetch(`${API_URL}/api/files`)
+      .then((res) => res.json())
+      .then((data: { files: UploadedFile[] }) => setFiles(data.files))
+      .catch(() => setUploadError("Could not load uploaded files"));
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
+
+  async function handleUpload(selected: FileList | null) {
+    if (!selected || selected.length === 0) return;
+    setUploadError(null);
+    setUploading(true);
+
+    const form = new FormData();
+    for (const file of Array.from(selected)) form.append("files", file);
+
+    try {
+      const res = await fetch(`${API_URL}/api/files`, { method: "POST", body: form });
+      const data: { files?: UploadedFile[]; error?: string } = await res.json();
+      const uploaded = data.files;
+      if (!res.ok || !uploaded) throw new Error(data.error ?? `Upload failed: ${res.status}`);
+      setFiles((prev) => [...prev, ...uploaded]);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  async function handleRemove(id: string) {
+    const res = await fetch(`${API_URL}/api/files/${id}`, { method: "DELETE" });
+    if (res.ok || res.status === 404) setFiles((prev) => prev.filter((f) => f.id !== id));
+    else setUploadError("Could not remove file");
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -51,7 +91,7 @@ export default function Chat() {
 
       <main className="flex-1 space-y-4 overflow-y-auto py-6">
         {messages.length === 0 && (
-          <p className="mt-20 text-center text-zinc-500">Ask a question to get started.</p>
+          <p className="mt-20 text-center text-zinc-500">Upload .md, .txt, .docx, .pdf or .xlsx files, then ask a question about them.</p>
         )}
         {messages.map((m, i) => (
           <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
@@ -76,7 +116,48 @@ export default function Chat() {
         <div ref={bottomRef} />
       </main>
 
-      <form onSubmit={handleSubmit} className="flex gap-2 border-t border-zinc-200 py-4 dark:border-zinc-800">
+      <div className="border-t border-zinc-200 pt-3 dark:border-zinc-800">
+        {files.length > 0 && (
+          <ul className="flex flex-wrap gap-2">
+            {files.map((f) => (
+              <li
+                key={f.id}
+                className="flex items-center gap-1 rounded-full bg-zinc-100 py-1 pl-3 pr-1 text-sm dark:bg-zinc-800"
+              >
+                <span className="max-w-[200px] truncate">{f.name}</span>
+                <button
+                  type="button"
+                  onClick={() => handleRemove(f.id)}
+                  aria-label={`Remove ${f.name}`}
+                  className="rounded-full px-2 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {uploadError && <p className="mt-2 text-sm text-red-600">{uploadError}</p>}
+      </div>
+
+      <form onSubmit={handleSubmit} className="flex gap-2 py-4">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".md,.txt,.docx,.pdf,.xlsx"
+          multiple
+          hidden
+          onChange={(e) => handleUpload(e.target.files)}
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={uploading}
+          title="Upload .md, .txt, .docx, .pdf or .xlsx files"
+          className="rounded-xl border border-zinc-300 px-4 py-2 font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+        >
+          {uploading ? "Uploading…" : "Upload"}
+        </button>
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
